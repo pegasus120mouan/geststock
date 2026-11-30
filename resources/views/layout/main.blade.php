@@ -470,13 +470,10 @@
                 $alertesNavQuery = \App\Models\Produit::query()->sousSeuilAlerte()->orderBy('stock_ml')->orderBy('nom');
                 $nbAlertesNav = (clone $alertesNavQuery)->count();
                 $alertesNav = $alertesNavQuery->limit(8)->get(['id', 'nom', 'stock_ml', 'seuil_alerte_ml']);
-                $alcoolNav = \Illuminate\Support\Facades\Schema::hasTable('alcool_stocks')
-                    ? \App\Models\AlcoolStock::query()->first()
-                    : null;
-                $alcoolAlerte = $alcoolNav && $alcoolNav->isSousSeuilAlerte();
-                if ($alcoolAlerte) {
-                    $nbAlertesNav++;
-                }
+                $alcoolAlertes = \Illuminate\Support\Facades\Schema::hasTable('alcool_formats')
+                    ? \App\Models\AlcoolFormat::query()->sousSeuilAlerte()->orderBy('stock')->get()
+                    : collect();
+                $nbAlertesNav += $alcoolAlertes->count();
               @endphp
               <li class="nav-item dropdown me-3">
                 <a
@@ -493,19 +490,19 @@
                 <ul class="dropdown-menu dropdown-menu-end py-0" style="min-width: 320px; max-width: 360px;">
                   <li class="dropdown-header d-flex justify-content-between align-items-center py-3">
                     <span class="fw-semibold">Alertes stock</span>
-                    <small class="text-muted">≤ 100 ml</small>
+                    <small class="text-muted">Parfums ≤ 100 ml · Alcool ≤ 20</small>
                   </li>
                   <li><hr class="dropdown-divider my-0"></li>
-                  @if ($alcoolAlerte)
+                  @foreach ($alcoolAlertes as $alcoolAlerte)
                     <li>
                       <a class="dropdown-item py-2" href="{{ route('alcool.index') }}">
                         <div class="d-flex justify-content-between align-items-center gap-2">
-                          <span class="text-truncate">Alcool éthylique</span>
-                          <span class="badge bg-label-danger flex-shrink-0">{{ number_format((float) $alcoolNav->stock_ml, 0, ',', ' ') }} ml</span>
+                          <span class="text-truncate">Alcool {{ $alcoolAlerte->quantiteLabel() }}</span>
+                          <span class="badge bg-label-danger flex-shrink-0">{{ $alcoolAlerte->stock }}</span>
                         </div>
                       </a>
                     </li>
-                  @endif
+                  @endforeach
                   @forelse ($alertesNav as $alerte)
                     <li>
                       <a class="dropdown-item py-2" href="{{ route('produits.show', $alerte) }}">
@@ -516,12 +513,12 @@
                       </a>
                     </li>
                   @empty
-                    @unless ($alcoolAlerte)
-                      <li class="px-3 py-3 text-muted small">Aucun stock à 100 ml ou moins.</li>
-                    @endunless
+                    @if ($alcoolAlertes->isEmpty())
+                      <li class="px-3 py-3 text-muted small">Aucune alerte stock.</li>
+                    @endif
                   @endforelse
-                  @if ($nbAlertesNav > $alertesNav->count())
-                    <li class="px-3 py-2 small text-muted">+ {{ $nbAlertesNav - $alertesNav->count() }} autre{{ $nbAlertesNav - $alertesNav->count() > 1 ? 's' : '' }}</li>
+                  @if ($nbAlertesNav > $alertesNav->count() + $alcoolAlertes->count())
+                    <li class="px-3 py-2 small text-muted">+ {{ $nbAlertesNav - $alertesNav->count() - $alcoolAlertes->count() }} autre{{ $nbAlertesNav - $alertesNav->count() - $alcoolAlertes->count() > 1 ? 's' : '' }}</li>
                   @endif
                   <li><hr class="dropdown-divider my-0"></li>
                   <li>

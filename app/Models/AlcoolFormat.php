@@ -6,6 +6,8 @@ use Illuminate\Database\Eloquent\Model;
 
 class AlcoolFormat extends Model
 {
+    public const SEUIL_ALERTE_NOMBRE = 20;
+
     protected $fillable = [
         'quantite',
         'unite',
@@ -52,8 +54,20 @@ class AlcoolFormat extends Model
         return $this->isLitre() ? 'Litre' : 'Millilitre (ml)';
     }
 
+    public function isSousSeuilAlerte(): bool
+    {
+        return $this->isActif() && (int) $this->stock <= self::SEUIL_ALERTE_NOMBRE;
+    }
+
     public function scopeActif($query)
     {
         return $query->where('statut', 'actif');
+    }
+
+    public function scopeSousSeuilAlerte($query)
+    {
+        return $query
+            ->actif()
+            ->where('stock', '<=', self::SEUIL_ALERTE_NOMBRE);
     }
 }

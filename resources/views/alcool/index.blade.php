@@ -32,12 +32,18 @@
       </div>
     @endif
 
-    @if ($stock->isSousSeuilAlerte())
-      <div class="alert alert-warning d-flex align-items-center">
-        <i class="bx bx-error-circle me-2 fs-4"></i>
-        <div>
-          Stock faible : <strong>{{ $fmt($stock->stock_ml) }} ml</strong>
-          (seuil {{ $fmt($stock->seuil_alerte_ml, 0) }} ml). Pensez à réapprovisionner.
+    @php
+      $formatsAlerte = $stockParFormat->filter(fn ($format) => $format->isSousSeuilAlerte());
+    @endphp
+    @if ($formatsAlerte->isNotEmpty())
+      <div class="alert alert-warning">
+        <div class="d-flex align-items-start">
+          <i class="bx bx-error-circle me-2 fs-4"></i>
+          <div>
+            Stock faible (≤ {{ \App\Models\AlcoolFormat::SEUIL_ALERTE_NOMBRE }} unités) :
+            {{ $formatsAlerte->map(fn ($format) => $format->quantiteLabel().' : '.$format->stock)->implode(', ') }}.
+            Pensez à réapprovisionner.
+          </div>
         </div>
       </div>
     @endif
@@ -48,7 +54,7 @@
           <div class="card h-100">
             <div class="card-body">
               <small class="text-muted d-block mb-1">Format {{ $formatStock->quantiteLabel() }}</small>
-              <h2 class="mb-0 fw-bold {{ $formatStock->stock <= 0 ? 'text-warning' : 'text-primary' }}">
+              <h2 class="mb-0 fw-bold {{ $formatStock->isSousSeuilAlerte() ? 'text-warning' : 'text-primary' }}">
                 {{ $formatStock->stock }}
               </h2>
             </div>
