@@ -336,6 +336,11 @@
                     <div class="text-truncate">Stock d’alcool</div>
                   </a>
                 </li>
+                <li class="menu-item {{ request()->routeIs('alcool.formats.*') ? 'active' : '' }}">
+                  <a href="{{ route('alcool.formats.index') }}" class="menu-link">
+                    <div class="text-truncate">Format</div>
+                  </a>
+                </li>
               </ul>
             </li>
           @endcanView
