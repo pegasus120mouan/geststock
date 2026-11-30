@@ -10,6 +10,7 @@ class AlcoolFormat extends Model
         'quantite',
         'unite',
         'prix',
+        'stock',
         'statut',
     ];
 
@@ -18,6 +19,7 @@ class AlcoolFormat extends Model
         return [
             'quantite' => 'decimal:2',
             'prix' => 'decimal:2',
+            'stock' => 'integer',
         ];
     }
 

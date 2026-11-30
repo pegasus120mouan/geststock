@@ -11,7 +11,7 @@
     <div class="d-flex justify-content-between align-items-center mb-4">
       <div>
         <h4 class="mb-1">Alcool éthylique</h4>
-        <p class="mb-0 text-muted">Suivi du stock d’alcool en millilitres</p>
+        <p class="mb-0 text-muted">Stock d’alcool par format</p>
       </div>
       @canWrite
       <div class="d-flex gap-2">
@@ -43,17 +43,27 @@
     @endif
 
     <div class="row mb-4">
-      <div class="col-md-6 col-xl-4">
-        <div class="card h-100">
-          <div class="card-body">
-            <small class="text-muted d-block mb-1">Stock actuel</small>
-            <h2 class="mb-0 fw-bold {{ $stock->isSousSeuilAlerte() ? 'text-warning' : 'text-primary' }}">
-              {{ $fmt($stock->stock_ml) }}
-              <small class="fs-6 text-muted">ml</small>
-            </h2>
+      @forelse ($stockParFormat as $formatStock)
+        <div class="col-sm-6 col-md-4 col-xl-3 mb-3 mb-xl-0">
+          <div class="card h-100">
+            <div class="card-body">
+              <small class="text-muted d-block mb-1">Format {{ $formatStock->quantiteLabel() }}</small>
+              <h2 class="mb-0 fw-bold {{ $formatStock->stock <= 0 ? 'text-warning' : 'text-primary' }}">
+                {{ $formatStock->stock }}
+              </h2>
+            </div>
           </div>
         </div>
-      </div>
+      @empty
+        <div class="col-md-6 col-xl-4">
+          <div class="card h-100">
+            <div class="card-body">
+              <small class="text-muted d-block mb-1">Stock actuel</small>
+              <h2 class="mb-0 fw-bold text-primary">0</h2>
+            </div>
+          </div>
+        </div>
+      @endforelse
     </div>
 
     <form method="GET" action="{{ route('alcool.index') }}" class="card mb-4">
@@ -81,11 +91,11 @@
             <tr>
               <th>Date</th>
               <th>Type</th>
+              <th>Format</th>
               <th>Quantité</th>
               <th>Stock avant</th>
               <th>Stock après</th>
               <th>Utilisateur</th>
-              <th>Commentaire</th>
             </tr>
           </thead>
           <tbody>
@@ -97,13 +107,13 @@
                     {{ $mouvement->isEntree() ? 'Entrée' : 'Sortie' }}
                   </span>
                 </td>
+                <td>{{ $mouvement->formatLabel() }}</td>
                 <td class="{{ $mouvement->isEntree() ? 'text-success' : 'text-danger' }}">
-                  {{ $mouvement->isEntree() ? '+' : '-' }}{{ $fmt($mouvement->quantite_ml) }} ml
+                  {{ $mouvement->isEntree() ? '+' : '-' }}{{ $mouvement->nombreAffiche() }}
                 </td>
-                <td>{{ $fmt($mouvement->stock_avant) }} ml</td>
-                <td>{{ $fmt($mouvement->stock_apres) }} ml</td>
+                <td>{{ $mouvement->alcool_format_id ? (int) $mouvement->stock_avant_nombre : $mouvement->stockAvantNombre() }}</td>
+                <td>{{ $mouvement->alcool_format_id ? (int) $mouvement->stock_apres_nombre : $mouvement->stockApresNombre() }}</td>
                 <td>{{ $mouvement->user?->name ?? '—' }}</td>
-                <td>{{ $mouvement->commentaire ?: '—' }}</td>
               </tr>
             @empty
               <tr>
@@ -127,19 +137,48 @@
             <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
           </div>
           <div class="modal-body">
-            <div class="mb-3">
-              <label class="form-label">Quantité (ml)</label>
-              <input type="number" name="quantite" class="form-control @error('quantite') is-invalid @enderror" min="0.01" step="0.01" value="{{ old('quantite') }}" required />
-              @error('quantite')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
-            </div>
-            <div class="mb-0">
-              <label class="form-label">Commentaire</label>
-              <textarea name="commentaire" class="form-control" rows="2">{{ old('commentaire') }}</textarea>
-            </div>
+            @if ($formats->isEmpty())
+              <div class="alert alert-warning mb-0">
+                Aucun format enregistré.
+                <a href="{{ route('alcool.formats.index') }}">Créer un format</a> avant d’ajouter une entrée.
+              </div>
+            @else
+              <div class="mb-3">
+                <label class="form-label">Quantité <span class="text-danger">*</span></label>
+                <input
+                  type="number"
+                  name="quantite"
+                  id="entreeAlcoolQuantite"
+                  class="form-control @error('quantite') is-invalid @enderror"
+                  min="1"
+                  step="1"
+                  value="{{ old('quantite', 1) }}"
+                  required />
+                @error('quantite')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
+              </div>
+              <div class="mb-3">
+                <label class="form-label">Format <span class="text-danger">*</span></label>
+                <select name="alcool_format_id" id="entreeAlcoolFormat" class="form-select @error('alcool_format_id') is-invalid @enderror" required>
+                  <option value="">Sélectionner un format</option>
+                  @foreach ($formats as $format)
+                    <option
+                      value="{{ $format->id }}"
+                      data-ml="{{ $format->volumeMl() }}"
+                      @selected((string) old('alcool_format_id') === (string) $format->id)>
+                      {{ $format->quantiteLabel() }}
+                    </option>
+                  @endforeach
+                </select>
+                @error('alcool_format_id')<div class="invalid-feedback d-block">{{ $message }}</div>@enderror
+              </div>
+              <div class="alert alert-secondary py-2 mb-0" id="entreeAlcoolRecap">
+                Volume total : <strong class="entree-alcool-ml">—</strong>
+              </div>
+            @endif
           </div>
           <div class="modal-footer">
             <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Annuler</button>
-            <button type="submit" class="btn btn-primary">Enregistrer</button>
+            <button type="submit" class="btn btn-primary" {{ $formats->isEmpty() ? 'disabled' : '' }}>Enregistrer</button>
           </div>
         </form>
       </div>
@@ -173,15 +212,39 @@
       </div>
     </div>
 
-    @if ($errors->any())
-      <script>
-        document.addEventListener('DOMContentLoaded', function () {
+    <script>
+      document.addEventListener('DOMContentLoaded', function () {
+        var qte = document.getElementById('entreeAlcoolQuantite');
+        var format = document.getElementById('entreeAlcoolFormat');
+        var recapMl = document.querySelector('.entree-alcool-ml');
+
+        function formatFr(n, dec) {
+          return Number(n).toLocaleString('fr-FR', { minimumFractionDigits: dec, maximumFractionDigits: dec });
+        }
+
+        function syncEntreeRecap() {
+          if (!qte || !format || !recapMl) return;
+          var option = format.options[format.selectedIndex];
+          var nombre = parseInt(qte.value, 10);
+          var ml = option ? parseFloat(option.getAttribute('data-ml') || '0') : 0;
+          if (!option || !option.value || !nombre || nombre < 1) {
+            recapMl.textContent = '—';
+            return;
+          }
+          recapMl.textContent = formatFr(ml * nombre, 0) + ' ml';
+        }
+
+        if (qte) qte.addEventListener('input', syncEntreeRecap);
+        if (format) format.addEventListener('change', syncEntreeRecap);
+        syncEntreeRecap();
+
+        @if ($errors->any())
           var id = @json(session('alcool_modal') === 'sortie' ? 'modalSortieAlcool' : 'modalEntreeAlcool');
           var el = document.getElementById(id);
           if (el && window.bootstrap) new bootstrap.Modal(el).show();
-        });
-      </script>
-    @endif
+        @endif
+      });
+    </script>
     @endcanWrite
   </div>
 </div>
