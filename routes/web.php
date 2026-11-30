@@ -11,6 +11,7 @@ use App\Http\Controllers\FlaconController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\PrixUnitaireController;
 use App\Http\Controllers\ProduitController;
+use App\Http\Controllers\AlcoolController;
 use App\Http\Controllers\StockController;
 use App\Http\Controllers\UtilisateurController;
 use Illuminate\Support\Facades\Route;
@@ -36,6 +37,10 @@ Route::middleware(['auth', 'module'])->group(function () {
     Route::get('/stock/entrees', [StockController::class, 'entrees'])->name('stock.entrees');
     Route::post('/stock/entrees', [StockController::class, 'storeEntree'])->name('stock.entrees.store');
     Route::get('/stock/sorties', [StockController::class, 'sorties'])->name('stock.sorties');
+
+    Route::get('/alcool', [AlcoolController::class, 'index'])->name('alcool.index');
+    Route::post('/alcool/entrees', [AlcoolController::class, 'storeEntree'])->name('alcool.entrees.store');
+    Route::post('/alcool/sorties', [AlcoolController::class, 'storeSortie'])->name('alcool.sorties.store');
 
     Route::get('/commandes', [CommandeController::class, 'index'])->name('commandes.index');
     Route::post('/commandes/cocktails', [CocktailController::class, 'storeFromCommande'])->name('commandes.cocktails.store');

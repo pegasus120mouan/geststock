@@ -299,8 +299,11 @@
             </li>
           @endcanView
 
-          @canView('stock')
+          @if (auth()->user()?->canView('stock') || auth()->user()?->canView('alcool'))
           <li class="menu-header">Inventaire</li>
+          @endif
+
+          @canView('stock')
             <li class="menu-item {{ request()->routeIs('stock.*') ? 'active open' : '' }}">
               <a href="javascript:void(0);" class="menu-link menu-toggle">
                 <i class="menu-icon tf-icons bx bx-archive"></i>
@@ -315,6 +318,22 @@
                 <li class="menu-item {{ request()->routeIs('stock.sorties') ? 'active' : '' }}">
                   <a href="{{ route('stock.sorties') }}" class="menu-link">
                     <div class="text-truncate">Historique des sorties</div>
+                  </a>
+                </li>
+              </ul>
+            </li>
+          @endcanView
+
+          @canView('alcool')
+            <li class="menu-item {{ request()->routeIs('alcool.*') ? 'active open' : '' }}">
+              <a href="javascript:void(0);" class="menu-link menu-toggle">
+                <i class="menu-icon tf-icons bx bx-water"></i>
+                <div class="text-truncate">Alcool éthylique</div>
+              </a>
+              <ul class="menu-sub">
+                <li class="menu-item {{ request()->routeIs('alcool.index') ? 'active' : '' }}">
+                  <a href="{{ route('alcool.index') }}" class="menu-link">
+                    <div class="text-truncate">Stock d’alcool</div>
                   </a>
                 </li>
               </ul>
@@ -446,6 +465,13 @@
                 $alertesNavQuery = \App\Models\Produit::query()->sousSeuilAlerte()->orderBy('stock_ml')->orderBy('nom');
                 $nbAlertesNav = (clone $alertesNavQuery)->count();
                 $alertesNav = $alertesNavQuery->limit(8)->get(['id', 'nom', 'stock_ml', 'seuil_alerte_ml']);
+                $alcoolNav = \Illuminate\Support\Facades\Schema::hasTable('alcool_stocks')
+                    ? \App\Models\AlcoolStock::query()->first()
+                    : null;
+                $alcoolAlerte = $alcoolNav && $alcoolNav->isSousSeuilAlerte();
+                if ($alcoolAlerte) {
+                    $nbAlertesNav++;
+                }
               @endphp
               <li class="nav-item dropdown me-3">
                 <a
@@ -465,6 +491,16 @@
                     <small class="text-muted">≤ 100 ml</small>
                   </li>
                   <li><hr class="dropdown-divider my-0"></li>
+                  @if ($alcoolAlerte)
+                    <li>
+                      <a class="dropdown-item py-2" href="{{ route('alcool.index') }}">
+                        <div class="d-flex justify-content-between align-items-center gap-2">
+                          <span class="text-truncate">Alcool éthylique</span>
+                          <span class="badge bg-label-danger flex-shrink-0">{{ number_format((float) $alcoolNav->stock_ml, 0, ',', ' ') }} ml</span>
+                        </div>
+                      </a>
+                    </li>
+                  @endif
                   @forelse ($alertesNav as $alerte)
                     <li>
                       <a class="dropdown-item py-2" href="{{ route('produits.show', $alerte) }}">
@@ -475,7 +511,9 @@
                       </a>
                     </li>
                   @empty
-                    <li class="px-3 py-3 text-muted small">Aucun parfum à 100 ml ou moins.</li>
+                    @unless ($alcoolAlerte)
+                      <li class="px-3 py-3 text-muted small">Aucun stock à 100 ml ou moins.</li>
+                    @endunless
                   @endforelse
                   @if ($nbAlertesNav > $alertesNav->count())
                     <li class="px-3 py-2 small text-muted">+ {{ $nbAlertesNav - $alertesNav->count() }} autre{{ $nbAlertesNav - $alertesNav->count() > 1 ? 's' : '' }}</li>

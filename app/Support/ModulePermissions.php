@@ -16,6 +16,8 @@ class ModulePermissions
 
     public const STOCK = 'stock';
 
+    public const ALCOOL = 'alcool';
+
     public const COMMANDES = 'commandes';
 
     public const PRIX_UNITAIRES = 'prix_unitaires';
@@ -38,6 +40,7 @@ class ModulePermissions
             self::FLACONS => 'Flacons',
             self::COCKTAILS => 'Cocktails',
             self::STOCK => 'Stock',
+            self::ALCOOL => 'Alcool éthylique',
             self::COMMANDES => 'Commandes',
             self::PRIX_UNITAIRES => 'Prix unitaires',
             self::COMMUNES => 'Communes',
@@ -66,6 +69,7 @@ class ModulePermissions
             str_starts_with($routeName, 'flacons.') => self::FLACONS,
             str_starts_with($routeName, 'cocktails.') => self::COCKTAILS,
             str_starts_with($routeName, 'stock.') => self::STOCK,
+            str_starts_with($routeName, 'alcool.') => self::ALCOOL,
             str_starts_with($routeName, 'commandes.') => self::COMMANDES,
             str_starts_with($routeName, 'prix-unitaires.') => self::PRIX_UNITAIRES,
             str_starts_with($routeName, 'communes.') => self::COMMUNES,
@@ -82,6 +86,7 @@ class ModulePermissions
             self::COMMANDES => 'commandes.index',
             self::PRODUITS => 'produits.index',
             self::STOCK => 'stock.entrees',
+            self::ALCOOL => 'alcool.index',
             self::FLACONS => 'flacons.index',
             self::COCKTAILS => 'cocktails.index',
             self::PRIX_UNITAIRES => 'prix-unitaires.index',
