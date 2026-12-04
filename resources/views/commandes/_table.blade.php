@@ -40,8 +40,11 @@
             @if ($commande->hasLignesCocktail())
               <span class="badge bg-label-warning">Cocktail</span>
             @endif
+            @if ($commande->hasLignesAlcool())
+              <span class="badge bg-label-success">Alcool</span>
+            @endif
             @foreach ($commande->categoriesPresentes() as $cat)
-              @continue($cat === 'cocktail')
+              @continue($cat === 'cocktail' || $cat === 'alcool')
               <span class="badge {{ $cat === 'en_gros' ? 'bg-label-info' : 'bg-label-primary' }}">
                 {{ $cat === 'en_gros' ? 'En gros' : 'Détail' }}
               </span>
@@ -115,7 +118,11 @@
                 @foreach ($commande->lignes as $ligne)
                   <tr>
                     <td>
-                      {{ $ligne->produit?->nom ?? '—' }}
+                      @if ($ligne->isAlcool())
+                        Alcool éthylique
+                      @else
+                        {{ $ligne->produit?->nom ?? '—' }}
+                      @endif
                       @if ($ligne->isCocktail())
                         @if ($ligne->cocktail?->nom)
                           <div class="small fw-medium">{{ $ligne->cocktail->nom }}</div>
@@ -123,14 +130,26 @@
                         <div class="small text-muted">{{ rtrim(rtrim(number_format((float) $ligne->quantite_ml, 2, ',', ' '), '0'), ',') }} ml dans le mélange</div>
                       @endif
                     </td>
-                    <td>{{ $ligne->flacon ? $ligne->flacon->contenance_ml.' ml' : '—' }}</td>
                     <td>
-                      <span class="badge {{ $ligne->isCocktail() ? 'bg-label-warning' : ($ligne->isEnGros() ? 'bg-label-info' : 'bg-label-primary') }}">
+                      @if ($ligne->isAlcool())
+                        {{ $ligne->alcoolFormat?->quantiteLabel() ?? '—' }}
+                      @else
+                        {{ $ligne->flacon ? $ligne->flacon->contenance_ml.' ml' : '—' }}
+                      @endif
+                    </td>
+                    <td>
+                      <span class="badge {{ $ligne->isAlcool() ? 'bg-label-success' : ($ligne->isCocktail() ? 'bg-label-warning' : ($ligne->isEnGros() ? 'bg-label-info' : 'bg-label-primary')) }}">
                         {{ $ligne->categorieLabel() }}
                       </span>
                     </td>
                     <td>{{ $ligne->quantite }}</td>
-                    <td>{{ rtrim(rtrim(number_format($ligne->volumeMl(), 2, ',', ' '), '0'), ',') }} ml</td>
+                    <td>
+                      @if ($ligne->isAlcool())
+                        —
+                      @else
+                        {{ rtrim(rtrim(number_format($ligne->volumeMl(), 2, ',', ' '), '0'), ',') }} ml
+                      @endif
+                    </td>
                     <td class="text-nowrap">{{ $fmt($ligne->prix_unitaire) }} FCFA</td>
                     <td class="fw-semibold text-nowrap">{{ $fmt($ligne->montant()) }} FCFA</td>
                   </tr>

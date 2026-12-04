@@ -3,6 +3,8 @@
 namespace App\Http\Controllers;
 
 use App\Enums\VolumeUnit;
+use App\Models\AlcoolFormat;
+use App\Models\AlcoolStock;
 use App\Models\Cocktail;
 use App\Models\Commande;
 use App\Models\CommandeLigne;
@@ -51,7 +53,7 @@ class CommandeController extends Controller
             return redirect()->route('commandes.index');
         }
 
-        $commande->load(['lignes.produit', 'lignes.flacon', 'lignes.cocktail', 'commune', 'cocktail']);
+        $commande->load(['lignes.produit', 'lignes.flacon', 'lignes.cocktail', 'lignes.alcoolFormat', 'commune', 'cocktail']);
         $data = $this->donneesListeCommandes($request);
         $data['allCommandes'] = $data['allCommandes']
             ->prepend($commande)
@@ -103,7 +105,7 @@ class CommandeController extends Controller
                 }
 
                 if ($commande->statut === 'livree') {
-                    $commande->load(['lignes.produit', 'lignes.flacon']);
+                    $commande->load(['lignes.produit', 'lignes.flacon', 'lignes.alcoolFormat']);
                     $this->deduireStock($commande);
                 }
             });
@@ -115,11 +117,8 @@ class CommandeController extends Controller
                 ->withErrors($e->errors());
         }
 
-        return $this->redirectListe(
-            in_array($validated['type'], [Commande::TYPE_COCKTAIL, Commande::TYPE_MIXTE], true)
-                ? 'cocktail'
-                : 'en_gros'
-        )->with('success', 'Commande créée avec succès.');
+        return $this->redirectListe($this->sectionDepuisLignesPreparees($lignesPreparees, $validated['type']))
+            ->with('success', 'Commande créée avec succès.');
     }
 
     public function update(Request $request, Commande $commande)
@@ -137,9 +136,11 @@ class CommandeController extends Controller
         $fraisLivraison = $this->fraisLivraisonPourCommune((int) $validated['commune_id']);
         $totalArticles = round(collect($lignesPreparees)->sum('total'), 2);
         $totalCommande = round($totalArticles + $fraisLivraison, 2);
-        $section = in_array($validated['type'], [Commande::TYPE_COCKTAIL, Commande::TYPE_MIXTE], true)
-            ? 'cocktail'
-            : $request->input('section', 'en_gros');
+        $section = $this->sectionDepuisLignesPreparees(
+            $lignesPreparees,
+            $validated['type'],
+            $request->input('section', 'en_gros')
+        );
         $ancienStatut = $commande->statut;
         $nouveauStatut = $validated['statut'];
 
@@ -154,7 +155,7 @@ class CommandeController extends Controller
                 $nouveauStatut
             ) {
                 $commande = Commande::query()->lockForUpdate()->findOrFail($commande->id);
-                $commande->load(['lignes.produit', 'lignes.flacon']);
+                $commande->load(['lignes.produit', 'lignes.flacon', 'lignes.alcoolFormat']);
 
                 if ($ancienStatut === 'livree') {
                     $this->restaurerStock($commande);
@@ -178,7 +179,7 @@ class CommandeController extends Controller
                     $commande->lignes()->create($ligne);
                 }
 
-                $commande->load(['lignes.produit', 'lignes.flacon']);
+                $commande->load(['lignes.produit', 'lignes.flacon', 'lignes.alcoolFormat']);
 
                 if ($nouveauStatut === 'livree') {
                     $this->deduireStock($commande);
@@ -211,7 +212,7 @@ class CommandeController extends Controller
         try {
             DB::transaction(function () use ($commande, $ancienStatut, $nouveauStatut) {
                 $commande = Commande::query()->lockForUpdate()->findOrFail($commande->id);
-                $commande->load(['lignes.produit', 'lignes.flacon']);
+                $commande->load(['lignes.produit', 'lignes.flacon', 'lignes.alcoolFormat']);
 
                 if ($ancienStatut !== 'livree' && $nouveauStatut === 'livree') {
                     $this->deduireStock($commande);
@@ -263,6 +264,9 @@ class CommandeController extends Controller
             'lignes.*.flacon_id' => ['nullable', 'integer', Rule::exists('flacons', 'id')],
             'lignes.*.categorie' => ['nullable', Rule::in(array_keys(PrixUnitaire::categories()))],
             'lignes.*.quantite' => ['nullable', 'integer', 'min:1'],
+            'lignes_alcool' => ['nullable', 'array'],
+            'lignes_alcool.*.alcool_format_id' => ['nullable', 'integer', Rule::exists('alcool_formats', 'id')],
+            'lignes_alcool.*.quantite' => ['nullable', 'integer', 'min:1'],
             'groupes_cocktail' => ['nullable', 'array'],
             'groupes_cocktail.*.categorie' => ['nullable', Rule::in(array_keys(PrixUnitaire::categories()))],
             'groupes_cocktail.*.flacon_id' => ['nullable', 'integer', Rule::exists('flacons', 'id')],
@@ -344,9 +348,15 @@ class CommandeController extends Controller
             $groupeIndex++;
         }
 
+        $resultAlcool = $this->preparerLignesAlcool($validated['lignes_alcool'] ?? [], $editId);
+        if ($resultAlcool instanceof \Illuminate\Http\RedirectResponse) {
+            return $resultAlcool;
+        }
+        $preparees = array_merge($preparees, $resultAlcool);
+
         if ($preparees === []) {
             return $this->redirectErreursLignes([
-                'lignes' => 'Ajoutez au moins un parfum normal ou un cocktail à la commande.',
+                'lignes' => 'Ajoutez au moins un parfum, un cocktail ou de l’alcool éthylique.',
             ], $editId);
         }
 
@@ -359,7 +369,10 @@ class CommandeController extends Controller
     private function typeDepuisLignes(array $lignesPreparees): string
     {
         $hasCocktail = collect($lignesPreparees)->contains(fn ($ligne) => ($ligne['quantite_ml'] ?? null) !== null);
-        $hasNormal = collect($lignesPreparees)->contains(fn ($ligne) => ($ligne['quantite_ml'] ?? null) === null);
+        $hasNormal = collect($lignesPreparees)->contains(function ($ligne) {
+            return ($ligne['quantite_ml'] ?? null) === null
+                && empty($ligne['alcool_format_id']);
+        });
 
         if ($hasCocktail && $hasNormal) {
             return Commande::TYPE_MIXTE;
@@ -435,6 +448,7 @@ class CommandeController extends Controller
             $lignesPreparees[] = [
                 'produit_id' => (int) $ligne['produit_id'],
                 'flacon_id' => (int) $ligne['flacon_id'],
+                'alcool_format_id' => null,
                 'categorie' => $ligne['categorie'],
                 'quantite' => $qte,
                 'quantite_ml' => null,
@@ -448,6 +462,59 @@ class CommandeController extends Controller
         }
 
         return $lignesPreparees;
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $lignesAlcool
+     * @return array<int, array<string, mixed>>|\Illuminate\Http\RedirectResponse
+     */
+    private function preparerLignesAlcool(array $lignesAlcool, ?int $editId = null)
+    {
+        $preparees = [];
+        $formats = AlcoolFormat::query()
+            ->actif()
+            ->whereIn('id', collect($lignesAlcool)->pluck('alcool_format_id')->unique()->filter())
+            ->get()
+            ->keyBy('id');
+
+        foreach ($lignesAlcool as $index => $ligne) {
+            $formatId = (int) ($ligne['alcool_format_id'] ?? 0);
+            $quantite = (int) ($ligne['quantite'] ?? 0);
+
+            if ($formatId < 1) {
+                continue;
+            }
+
+            if ($quantite < 1) {
+                return $this->redirectErreursLignes([
+                    "lignes_alcool.$index.quantite" => 'Indiquez le nombre d’unités d’alcool éthylique.',
+                ], $editId);
+            }
+
+            $format = $formats->get($formatId);
+            if (! $format) {
+                return $this->redirectErreursLignes([
+                    "lignes_alcool.$index.alcool_format_id" => 'Ce format d’alcool n’est plus disponible.',
+                ], $editId);
+            }
+
+            $prix = round((float) $format->prix, 2);
+
+            $preparees[] = [
+                'produit_id' => null,
+                'flacon_id' => null,
+                'alcool_format_id' => $format->id,
+                'cocktail_id' => null,
+                'cocktail_groupe' => null,
+                'categorie' => 'alcool',
+                'quantite' => $quantite,
+                'quantite_ml' => null,
+                'prix_unitaire' => $prix,
+                'total' => round($prix * $quantite, 2),
+            ];
+        }
+
+        return $preparees;
     }
 
     /**
@@ -535,6 +602,7 @@ class CommandeController extends Controller
             $lignesPreparees[] = [
                 'produit_id' => $item['produit_id'],
                 'flacon_id' => $flaconId,
+                'alcool_format_id' => null,
                 'cocktail_id' => filled($groupe['cocktail_id'] ?? null) ? (int) $groupe['cocktail_id'] : null,
                 'cocktail_groupe' => $groupeIndex,
                 'categorie' => $categorie,
@@ -589,6 +657,24 @@ class CommandeController extends Controller
 
     private function appliquerMouvementStock(Commande $commande, CommandeLigne $ligne, string $type): void
     {
+        if ($ligne->isAlcool()) {
+            $format = $ligne->alcoolFormat ?? AlcoolFormat::query()->find($ligne->alcool_format_id);
+            if (! $format) {
+                throw ValidationException::withMessages([
+                    'statut' => 'Impossible de modifier le stock : format d’alcool manquant sur une ligne.',
+                ]);
+            }
+
+            AlcoolStock::appliquerMouvementFormat(
+                $format,
+                $type,
+                (int) $ligne->quantite,
+                ($type === 'sortie' ? 'Livraison' : 'Annulation livraison').' commande '.$commande->reference
+            );
+
+            return;
+        }
+
         if (! $ligne->produit_id || ! $ligne->flacon) {
             throw ValidationException::withMessages([
                 'statut' => 'Impossible de modifier le stock : parfum ou contenance manquant sur une ligne.',
@@ -647,7 +733,7 @@ class CommandeController extends Controller
     private function donneesListeCommandes(Request $request): array
     {
         $baseQuery = Commande::query()
-            ->with(['lignes.produit', 'lignes.flacon', 'lignes.cocktail', 'commune', 'cocktail'])
+            ->with(['lignes.produit', 'lignes.flacon', 'lignes.cocktail', 'lignes.alcoolFormat', 'commune', 'cocktail'])
             ->withCount('lignes')
             ->when($request->filled('q'), function ($query) use ($request) {
                 $q = '%'.$request->string('q').'%';
@@ -658,7 +744,11 @@ class CommandeController extends Controller
                         ->orWhereHas('commune', fn ($c) => $c->where('nom', 'like', $q))
                         ->orWhereHas('cocktail', fn ($c) => $c->where('nom', 'like', $q))
                         ->orWhereHas('lignes.cocktail', fn ($c) => $c->where('nom', 'like', $q))
-                        ->orWhereHas('lignes.produit', fn ($p) => $p->where('nom', 'like', $q));
+                        ->orWhereHas('lignes.produit', fn ($p) => $p->where('nom', 'like', $q))
+                        ->orWhereHas('lignes.alcoolFormat', function ($f) use ($q) {
+                            $f->where('quantite', 'like', $q)
+                                ->orWhere('unite', 'like', $q);
+                        });
                 });
             })
             ->when($request->filled('statut'), fn ($q) => $q->where('statut', $request->string('statut')))
@@ -677,6 +767,10 @@ class CommandeController extends Controller
                 $query->whereIn('type', [Commande::TYPE_COCKTAIL, Commande::TYPE_MIXTE])
                     ->orWhereHas('lignes', fn ($l) => $l->whereNotNull('quantite_ml'));
             })
+            ->get();
+
+        $commandesAlcool = (clone $baseQuery)
+            ->whereHas('lignes', fn ($q) => $q->whereNotNull('alcool_format_id'))
             ->get();
 
         $produits = Produit::query()
@@ -701,14 +795,21 @@ class CommandeController extends Controller
             ->orderBy('nom')
             ->get();
         $cocktails = $tousCocktails->where('statut', 'actif')->values();
+        $alcoolFormats = AlcoolFormat::query()
+            ->actif()
+            ->orderBy('unite')
+            ->orderBy('quantite')
+            ->get();
 
         return [
             'commandesEnGros' => $commandesEnGros,
             'commandesDetail' => $commandesDetail,
             'commandesCocktail' => $commandesCocktail,
+            'commandesAlcool' => $commandesAlcool,
             'allCommandes' => $commandesEnGros
                 ->concat($commandesDetail)
                 ->concat($commandesCocktail)
+                ->concat($commandesAlcool)
                 ->unique('id')
                 ->values(),
             'produits' => $produits,
@@ -717,6 +818,7 @@ class CommandeController extends Controller
             'cocktails' => $cocktails,
             'tousCocktails' => $tousCocktails,
             'cocktailsCatalog' => $cocktails->map(fn (Cocktail $cocktail) => $cocktail->toCatalogArray())->values(),
+            'alcoolFormats' => $alcoolFormats,
         ];
     }
 
@@ -724,7 +826,26 @@ class CommandeController extends Controller
     {
         $section = (string) session('section', $request->input('section', 'en_gros'));
 
-        return in_array($section, ['en_gros', 'detail', 'cocktail'], true) ? $section : 'en_gros';
+        return $this->sectionValide($section);
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $lignesPreparees
+     */
+    private function sectionDepuisLignesPreparees(array $lignesPreparees, string $type, ?string $fallback = null): string
+    {
+        if (in_array($type, [Commande::TYPE_COCKTAIL, Commande::TYPE_MIXTE], true)) {
+            return 'cocktail';
+        }
+
+        $hasAlcool = collect($lignesPreparees)->contains(fn ($ligne) => ! empty($ligne['alcool_format_id']));
+        $hasAutre = collect($lignesPreparees)->contains(fn ($ligne) => empty($ligne['alcool_format_id']));
+
+        if ($hasAlcool && ! $hasAutre) {
+            return 'alcool';
+        }
+
+        return $this->sectionValide($fallback ?: 'en_gros');
     }
 
     private function sectionPourCommande(Commande $commande): string
@@ -735,6 +856,10 @@ class CommandeController extends Controller
             return 'cocktail';
         }
 
+        if ($commande->hasLignesAlcool() && ! $commande->hasLignesNormales()) {
+            return 'alcool';
+        }
+
         if ($commande->hasCategorie(PrixUnitaire::CATEGORIE_DETAIL)
             && ! $commande->hasCategorie(PrixUnitaire::CATEGORIE_EN_GROS)) {
             return 'detail';
@@ -743,11 +868,16 @@ class CommandeController extends Controller
         return 'en_gros';
     }
 
+    private function sectionValide(?string $section): string
+    {
+        return in_array($section, ['en_gros', 'detail', 'cocktail', 'alcool'], true) ? $section : 'en_gros';
+    }
+
     private function redirectListe(?string $section = null): \Illuminate\Http\RedirectResponse
     {
         $redirect = redirect()->route('commandes.index');
 
-        if (in_array($section, ['en_gros', 'detail', 'cocktail'], true)) {
+        if (in_array($section, ['en_gros', 'detail', 'cocktail', 'alcool'], true)) {
             $redirect->with('section', $section);
         }
 

@@ -18,6 +18,7 @@ class CommandeLigne extends Model
         'commande_id',
         'produit_id',
         'flacon_id',
+        'alcool_format_id',
         'cocktail_id',
         'cocktail_groupe',
         'categorie',
@@ -58,19 +59,38 @@ class CommandeLigne extends Model
         return $this->belongsTo(Cocktail::class);
     }
 
+    public function alcoolFormat(): BelongsTo
+    {
+        return $this->belongsTo(AlcoolFormat::class, 'alcool_format_id');
+    }
+
     public function isEnGros(): bool
     {
         return $this->categorie === PrixUnitaire::CATEGORIE_EN_GROS;
     }
 
+    public function isAlcool(): bool
+    {
+        return $this->alcool_format_id !== null
+            || $this->categorie === 'alcool';
+    }
+
     public function isCocktail(): bool
     {
+        if ($this->isAlcool()) {
+            return false;
+        }
+
         return $this->quantite_ml !== null
             || $this->categorie === self::CATEGORIE_COCKTAIL;
     }
 
     public function categorieLabel(): string
     {
+        if ($this->isAlcool()) {
+            return 'Alcool';
+        }
+
         if ($this->isCocktail()) {
             $prix = $this->categorie === PrixUnitaire::CATEGORIE_EN_GROS
                 ? 'En gros'
@@ -89,6 +109,10 @@ class CommandeLigne extends Model
 
     public function volumeMl(): float
     {
+        if ($this->isAlcool()) {
+            return round($this->alcoolFormat?->volumeMl() * (int) $this->quantite, 2);
+        }
+
         if ($this->quantite_ml !== null) {
             return round((float) $this->quantite_ml * (int) $this->quantite, 2);
         }

@@ -2,6 +2,9 @@
   $formKey = $formKey ?? 'create';
   $tableNormaleId = $tableNormaleId ?? 'tableLignesCommande';
   $tableCocktailId = $tableCocktailId ?? 'tableLignesCocktail';
+  $tableAlcoolId = $tableAlcoolId ?? 'tableLignesAlcool';
+  $alcoolFormats = $alcoolFormats ?? collect();
+  $lignesAlcool = $lignesAlcool ?? [['alcool_format_id' => '', 'quantite' => 1]];
   $lignesNormales = $lignesNormales ?? [['categorie' => 'detail', 'produit_id' => '', 'flacon_id' => '', 'quantite' => 1]];
   $groupesCocktail = $groupesCocktail ?? [[
     'categorie' => 'detail',
@@ -15,8 +18,8 @@
 @endphp
 
 <div class="alert alert-secondary mb-4">
-  Une même commande peut regrouper des <strong>articles normaux</strong> (gros ou détail)
-  et des <strong>cocktails</strong> (gros ou détail). Remplissez uniquement les blocs utiles.
+  Une même commande peut regrouper des <strong>articles normaux</strong> (gros ou détail),
+  des <strong>cocktails</strong> (gros ou détail) et de l’<strong>alcool éthylique</strong>. Remplissez uniquement les blocs utiles.
 </div>
 
 <div class="commande-mode-normale mb-4">
@@ -259,5 +262,59 @@
       </div>
     </div>
   @endforeach
+  </div>
+</div>
+
+<div class="commande-mode-alcool mt-4">
+  <div class="d-flex justify-content-between align-items-center mb-2">
+    <div>
+      <h6 class="mb-0">Alcool éthylique</h6>
+      <div class="form-text">Choisissez le format et le nombre d’unités. Laissez vide s’il n’y a pas d’alcool.</div>
+    </div>
+    <button type="button" class="btn btn-sm btn-outline-success btn-add-ligne-alcool" data-target="{{ $tableAlcoolId }}">
+      <i class="bx bx-plus me-1"></i>Ajouter de l’alcool
+    </button>
+  </div>
+
+  <div class="table-responsive">
+    <table class="table" id="{{ $tableAlcoolId }}">
+      <thead>
+        <tr>
+          <th style="min-width: 220px;">Format</th>
+          <th style="min-width: 120px;">Nombre</th>
+          <th style="width: 60px;"></th>
+        </tr>
+      </thead>
+      <tbody>
+        @foreach ($lignesAlcool as $index => $ligne)
+          <tr class="ligne-alcool-commande">
+            <td>
+              <select name="lignes_alcool[{{ $index }}][alcool_format_id]" class="form-select alcool-format-select">
+                <option value="">Sélectionner</option>
+                @foreach ($alcoolFormats as $format)
+                  <option value="{{ $format->id }}" @selected((string) ($ligne['alcool_format_id'] ?? '') === (string) $format->id)>
+                    {{ $format->quantiteLabel() }}
+                  </option>
+                @endforeach
+              </select>
+            </td>
+            <td>
+              <input
+                type="number"
+                name="lignes_alcool[{{ $index }}][quantite]"
+                class="form-control"
+                min="1"
+                step="1"
+                value="{{ $ligne['quantite'] ?? 1 }}" />
+            </td>
+            <td class="text-end">
+              <button type="button" class="btn btn-sm btn-outline-danger btn-remove-ligne-alcool" title="Retirer">
+                <i class="bx bx-trash"></i>
+              </button>
+            </td>
+          </tr>
+        @endforeach
+      </tbody>
+    </table>
   </div>
 </div>

@@ -6,7 +6,7 @@
 @php
   $fmt = fn ($n) => number_format((float) $n, 0, ',', ' ');
   $openSection = $openSection ?? session('section', 'en_gros');
-  if (! in_array($openSection, ['en_gros', 'detail', 'cocktail'], true)) {
+  if (! in_array($openSection, ['en_gros', 'detail', 'cocktail', 'alcool'], true)) {
     $openSection = 'en_gros';
   }
   $editId = $editId ?? old('_edit_id');
@@ -25,6 +25,10 @@
     'cocktail_id' => '',
     'parfums' => [],
   ]]);
+  $createLignesAlcool = old('lignes_alcool', [[
+    'alcool_format_id' => '',
+    'quantite' => 1,
+  ]]);
 @endphp
 
 <div class="content-wrapper">
@@ -32,7 +36,7 @@
     <div class="d-flex justify-content-between align-items-center mb-4">
       <div>
         <h4 class="mb-1">Liste des commandes</h4>
-        <p class="mb-0 text-muted">Une commande peut regrouper des parfums (gros/détail) et des cocktails (gros/détail)</p>
+        <p class="mb-0 text-muted">Une commande peut regrouper des parfums (gros/détail), des cocktails (gros/détail) et de l’alcool éthylique</p>
       </div>
       <button type="button" class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#modalNouvelleCommande">
         <i class="bx bx-plus me-1"></i>Ajouter une commande
@@ -91,7 +95,7 @@
     </form>
 
     <div class="row g-3 mb-4">
-      <div class="col-md-4">
+      <div class="col-sm-6 col-xl-3">
         <button
           type="button"
           class="card w-100 text-start border-0 shadow-none commande-section-card"
@@ -108,7 +112,7 @@
           </div>
         </button>
       </div>
-      <div class="col-md-4">
+      <div class="col-sm-6 col-xl-3">
         <button
           type="button"
           class="card w-100 text-start border-0 shadow-none commande-section-card"
@@ -125,7 +129,7 @@
           </div>
         </button>
       </div>
-      <div class="col-md-4">
+      <div class="col-sm-6 col-xl-3">
         <button
           type="button"
           class="card w-100 text-start border-0 shadow-none commande-section-card"
@@ -138,6 +142,23 @@
             </div>
             <div class="{{ $openSection === 'cocktail' ? 'text-white' : 'text-warning' }}" style="font-size: 2rem; font-weight: 700; line-height: 1;">
               {{ $commandesCocktail->count() }}
+            </div>
+          </div>
+        </button>
+      </div>
+      <div class="col-sm-6 col-xl-3">
+        <button
+          type="button"
+          class="card w-100 text-start border-0 shadow-none commande-section-card"
+          data-section="alcool"
+          style="{{ $openSection === 'alcool' ? 'background: linear-gradient(135deg, #28c76f, #1f9d57);' : 'background: #e8f8f0;' }}">
+          <div class="card-body d-flex justify-content-between align-items-center py-4">
+            <div>
+              <div class="text-uppercase small fw-semibold mb-1 {{ $openSection === 'alcool' ? 'text-white' : 'text-success' }}" style="opacity: .9;">Contient du</div>
+              <h4 class="mb-0 {{ $openSection === 'alcool' ? 'text-white' : 'text-heading' }}">Alcool éthylique</h4>
+            </div>
+            <div class="{{ $openSection === 'alcool' ? 'text-white' : 'text-success' }}" style="font-size: 2rem; font-weight: 700; line-height: 1;">
+              {{ ($commandesAlcool ?? collect())->count() }}
             </div>
           </div>
         </button>
@@ -177,6 +198,18 @@
         'fmt' => $fmt,
         'section' => 'cocktail',
         'emptyMessage' => 'Aucune commande cocktail.',
+      ])
+    </div>
+
+    <div class="card" id="panelCommandesAlcool" @if ($openSection !== 'alcool') style="display: none;" @endif>
+      <div class="card-header">
+        <h5 class="mb-0">Commandes avec alcool éthylique</h5>
+      </div>
+      @include('commandes._table', [
+        'commandes' => $commandesAlcool ?? collect(),
+        'fmt' => $fmt,
+        'section' => 'alcool',
+        'emptyMessage' => 'Aucune commande avec de l’alcool éthylique.',
       ])
     </div>
 
@@ -271,8 +304,10 @@
                 'formKey' => 'create',
                 'tableNormaleId' => 'tableLignesCommande',
                 'tableCocktailId' => 'tableLignesCocktailCreate',
+                'tableAlcoolId' => 'tableLignesAlcoolCreate',
                 'lignesNormales' => $createLignesNormales,
                 'groupesCocktail' => $createGroupesCocktail,
+                'lignesAlcool' => $createLignesAlcool,
               ])
           </div>
           <div class="modal-footer">
@@ -286,7 +321,8 @@
     @foreach ($allCommandes as $commande)
       @php
         $isThisEdit = (string) $editId === (string) $commande->id;
-        $lignesNormalesCommande = $commande->lignes->filter(fn ($l) => $l->quantite_ml === null);
+        $lignesNormalesCommande = $commande->lignes->filter(fn ($l) => $l->quantite_ml === null && ! $l->isAlcool());
+        $lignesAlcoolCommande = $commande->lignes->filter(fn ($l) => $l->isAlcool());
         $groupesDepuisCommande = $commande->groupesCocktailPourFormulaire($tousCocktails ?? $cocktails);
         $editLignesNormales = $isThisEdit && is_array(old('lignes'))
           ? old('lignes')
@@ -309,6 +345,14 @@
               'cocktail_id' => '',
               'parfums' => [],
             ]]);
+        $editLignesAlcool = $isThisEdit && is_array(old('lignes_alcool'))
+          ? old('lignes_alcool')
+          : ($lignesAlcoolCommande->isNotEmpty()
+            ? $lignesAlcoolCommande->map(fn ($l) => [
+              'alcool_format_id' => $l->alcool_format_id,
+              'quantite' => $l->quantite,
+            ])->values()->all()
+            : [['alcool_format_id' => '', 'quantite' => 1]]);
       @endphp
 
       <div class="modal fade" id="modalEditCommande{{ $commande->id }}" tabindex="-1" aria-hidden="true">
@@ -413,8 +457,10 @@
                   'formKey' => $commande->id,
                   'tableNormaleId' => 'editLignesCommande'.$commande->id,
                   'tableCocktailId' => 'editLignesCocktail'.$commande->id,
+                  'tableAlcoolId' => 'editLignesAlcool'.$commande->id,
                   'lignesNormales' => $editLignesNormales,
                   'groupesCocktail' => $editGroupesCocktail,
+                  'lignesAlcool' => $editLignesAlcool,
                 ])
               </div>
               <div class="modal-footer">
@@ -460,6 +506,27 @@
         </td>
         <td class="text-end">
           <button type="button" class="btn btn-sm btn-outline-danger btn-remove-ligne-commande" title="Retirer">
+            <i class="bx bx-trash"></i>
+          </button>
+        </td>
+      </tr>
+    </template>
+
+    <template id="tplLigneAlcoolCommande">
+      <tr class="ligne-alcool-commande">
+        <td>
+          <select name="lignes_alcool[__INDEX__][alcool_format_id]" class="form-select alcool-format-select">
+            <option value="">Sélectionner</option>
+            @foreach ($alcoolFormats ?? [] as $format)
+              <option value="{{ $format->id }}">{{ $format->quantiteLabel() }}</option>
+            @endforeach
+          </select>
+        </td>
+        <td>
+          <input type="number" name="lignes_alcool[__INDEX__][quantite]" class="form-control" min="1" step="1" value="1" />
+        </td>
+        <td class="text-end">
+          <button type="button" class="btn btn-sm btn-outline-danger btn-remove-ligne-alcool" title="Retirer">
             <i class="bx bx-trash"></i>
           </button>
         </td>
@@ -717,6 +784,7 @@
         var cocktailsCatalog = @json($cocktailsCatalog ?? []);
 
         var tplNormale = document.getElementById('tplLigneCommande').innerHTML;
+        var tplAlcool = document.getElementById('tplLigneAlcoolCommande').innerHTML;
         var tplCocktail = document.getElementById('tplLigneCocktailCommande').innerHTML;
         var tplCocktailCreate = document.getElementById('tplLigneCocktailCreateModal').innerHTML;
         var modalCreerEl = document.getElementById('modalCreerCocktailCommande');
@@ -1062,6 +1130,7 @@
           form.addEventListener('submit', function (e) {
             var hasNormal = false;
             var hasCocktail = false;
+            var hasAlcool = false;
             var invalid = false;
 
             form.querySelectorAll('.commande-mode-normale .ligne-commande').forEach(function (row) {
@@ -1075,6 +1144,19 @@
               } else {
                 hasNormal = true;
                 if (searchInput) searchInput.classList.remove('is-invalid');
+              }
+            });
+
+            form.querySelectorAll('.commande-mode-alcool .ligne-alcool-commande').forEach(function (row) {
+              var formatSelect = row.querySelector('.alcool-format-select');
+              var qtyInput = row.querySelector('input[name*="[quantite]"]');
+              if (!formatSelect || !formatSelect.value) return;
+              hasAlcool = true;
+              if (qtyInput && !(Number(qtyInput.value) > 0)) {
+                invalid = true;
+                qtyInput.classList.add('is-invalid');
+              } else if (qtyInput) {
+                qtyInput.classList.remove('is-invalid');
               }
             });
 
@@ -1131,9 +1213,9 @@
               e.preventDefault();
               return;
             }
-            if (!hasNormal && !hasCocktail) {
+            if (!hasNormal && !hasCocktail && !hasAlcool) {
               e.preventDefault();
-              alert('Ajoutez au moins un parfum normal ou un cocktail.');
+              alert('Ajoutez au moins un parfum, un cocktail ou de l’alcool éthylique.');
             }
           });
         });
@@ -1158,13 +1240,15 @@
         var panels = {
           en_gros: document.getElementById('panelCommandesEnGros'),
           detail: document.getElementById('panelCommandesDetail'),
-          cocktail: document.getElementById('panelCommandesCocktail')
+          cocktail: document.getElementById('panelCommandesCocktail'),
+          alcool: document.getElementById('panelCommandesAlcool')
         };
         var cards = document.querySelectorAll('.commande-section-card');
         var sectionStyles = {
           en_gros: { active: 'linear-gradient(135deg, #03c3ec, #0aa2c0)', idle: '#e7f8fc', color: 'text-info' },
           detail: { active: 'linear-gradient(135deg, #696cff, #5a5fe0)', idle: '#efefff', color: 'text-primary' },
-          cocktail: { active: 'linear-gradient(135deg, #ff9f43, #ee8133)', idle: '#fff4e6', color: 'text-warning' }
+          cocktail: { active: 'linear-gradient(135deg, #ff9f43, #ee8133)', idle: '#fff4e6', color: 'text-warning' },
+          alcool: { active: 'linear-gradient(135deg, #28c76f, #1f9d57)', idle: '#e8f8f0', color: 'text-success' }
         };
 
         function setSection(section) {
@@ -1214,6 +1298,16 @@
             return;
           }
 
+          var btnAddAlcool = e.target.closest('.btn-add-ligne-alcool');
+          if (btnAddAlcool) {
+            var tableA = document.getElementById(btnAddAlcool.getAttribute('data-target'));
+            if (!tableA) return;
+            var tbodyAddA = tableA.querySelector('tbody');
+            var indexA = tbodyAddA.querySelectorAll('.ligne-alcool-commande').length;
+            tbodyAddA.insertAdjacentHTML('beforeend', tplAlcool.replaceAll('__INDEX__', String(indexA)));
+            return;
+          }
+
           var btnAddCocktail = e.target.closest('.btn-add-ligne-cocktail');
           if (btnAddCocktail) {
             var tableC = document.getElementById(btnAddCocktail.getAttribute('data-target'));
@@ -1252,6 +1346,22 @@
             if (!tbodyN) return;
             if (tbodyN.querySelectorAll('.ligne-commande').length <= 1) return;
             btnNormale.closest('tr').remove();
+            return;
+          }
+
+          var btnAlcool = e.target.closest('.btn-remove-ligne-alcool');
+          if (btnAlcool) {
+            var tbodyA = btnAlcool.closest('tbody');
+            if (!tbodyA) return;
+            if (tbodyA.querySelectorAll('.ligne-alcool-commande').length <= 1) {
+              var rowA = btnAlcool.closest('tr');
+              var formatA = rowA ? rowA.querySelector('.alcool-format-select') : null;
+              var qtyA = rowA ? rowA.querySelector('input[name*="[quantite]"]') : null;
+              if (formatA) formatA.value = '';
+              if (qtyA) qtyA.value = '1';
+              return;
+            }
+            btnAlcool.closest('tr').remove();
             return;
           }
 

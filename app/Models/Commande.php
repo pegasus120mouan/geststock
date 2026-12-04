@@ -82,12 +82,17 @@ class Commande extends Model
 
     public function hasLignesCocktail(): bool
     {
-        return $this->lignes->contains(fn (CommandeLigne $l) => $l->quantite_ml !== null);
+        return $this->lignes->contains(fn (CommandeLigne $l) => $l->isCocktail());
+    }
+
+    public function hasLignesAlcool(): bool
+    {
+        return $this->lignes->contains(fn (CommandeLigne $l) => $l->isAlcool());
     }
 
     public function hasLignesNormales(): bool
     {
-        return $this->lignes->contains(fn (CommandeLigne $l) => $l->quantite_ml === null);
+        return $this->lignes->contains(fn (CommandeLigne $l) => ! $l->isCocktail() && ! $l->isAlcool());
     }
 
     public function montantArticles(): float
@@ -189,7 +194,14 @@ class Commande extends Model
         });
 
         $this->lignes
-            ->filter(fn (CommandeLigne $l) => $l->quantite_ml === null)
+            ->filter(fn (CommandeLigne $l) => $l->isAlcool())
+            ->each(function (CommandeLigne $l) use ($parts) {
+                $label = $l->alcoolFormat?->quantiteLabel();
+                $parts->push($label ? 'Alcool '.$label : 'Alcool éthylique');
+            });
+
+        $this->lignes
+            ->filter(fn (CommandeLigne $l) => $l->quantite_ml === null && ! $l->isAlcool())
             ->map(fn (CommandeLigne $l) => $l->produit?->nom)
             ->filter()
             ->unique()
