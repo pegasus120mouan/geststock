@@ -54,11 +54,7 @@ class CommandeController extends Controller
         }
 
         $commande->load(['lignes.produit', 'lignes.flacon', 'lignes.cocktail', 'lignes.alcoolFormat', 'commune', 'cocktail']);
-        $data = $this->donneesListeCommandes($request);
-        $data['allCommandes'] = $data['allCommandes']
-            ->prepend($commande)
-            ->unique('id')
-            ->values();
+        $data = $this->donneesListeCommandes($request, $commande);
 
         return view('commandes.index', $data + [
             'editId' => $commande->id,
@@ -730,10 +726,17 @@ class CommandeController extends Controller
     /**
      * @return array<string, mixed>
      */
-    private function donneesListeCommandes(Request $request): array
+    private function donneesListeCommandes(Request $request, ?Commande $editCommande = null): array
     {
         $baseQuery = Commande::query()
-            ->with(['lignes.produit', 'lignes.flacon', 'lignes.cocktail', 'lignes.alcoolFormat', 'commune', 'cocktail'])
+            ->with([
+                'commune:id,nom',
+                'cocktail:id,nom',
+                'lignes.produit:id,nom',
+                'lignes.flacon:id,nom,contenance_ml',
+                'lignes.cocktail:id,nom',
+                'lignes.alcoolFormat:id,quantite,unite,prix',
+            ])
             ->withCount('lignes')
             ->when($request->filled('q'), function ($query) use ($request) {
                 $q = '%'.$request->string('q').'%';
@@ -754,24 +757,24 @@ class CommandeController extends Controller
             ->when($request->filled('statut'), fn ($q) => $q->where('statut', $request->string('statut')))
             ->latest();
 
-        $commandesEnGros = (clone $baseQuery)
-            ->whereHas('lignes', fn ($q) => $q->where('categorie', PrixUnitaire::CATEGORIE_EN_GROS))
-            ->get();
+        $toutesCommandes = $baseQuery->get();
 
-        $commandesDetail = (clone $baseQuery)
-            ->whereHas('lignes', fn ($q) => $q->where('categorie', PrixUnitaire::CATEGORIE_DETAIL))
-            ->get();
+        $commandesEnGros = $toutesCommandes
+            ->filter(fn (Commande $commande) => $commande->hasCategorie(PrixUnitaire::CATEGORIE_EN_GROS))
+            ->values();
 
-        $commandesCocktail = (clone $baseQuery)
-            ->where(function ($query) {
-                $query->whereIn('type', [Commande::TYPE_COCKTAIL, Commande::TYPE_MIXTE])
-                    ->orWhereHas('lignes', fn ($l) => $l->whereNotNull('quantite_ml'));
-            })
-            ->get();
+        $commandesDetail = $toutesCommandes
+            ->filter(fn (Commande $commande) => $commande->hasCategorie(PrixUnitaire::CATEGORIE_DETAIL))
+            ->values();
 
-        $commandesAlcool = (clone $baseQuery)
-            ->whereHas('lignes', fn ($q) => $q->whereNotNull('alcool_format_id'))
-            ->get();
+        $commandesCocktail = $toutesCommandes
+            ->filter(fn (Commande $commande) => $commande->hasLignesCocktail()
+                || in_array($commande->type, [Commande::TYPE_COCKTAIL, Commande::TYPE_MIXTE], true))
+            ->values();
+
+        $commandesAlcool = $toutesCommandes
+            ->filter(fn (Commande $commande) => $commande->hasLignesAlcool())
+            ->values();
 
         $produits = Produit::query()
             ->where('statut', 'actif')
@@ -790,11 +793,14 @@ class CommandeController extends Controller
             ->orderBy('nom')
             ->get(['id', 'nom']);
 
-        $tousCocktails = Cocktail::query()
-            ->with(['lignes.produit'])
+        $cocktails = Cocktail::query()
+            ->where('statut', 'actif')
+            ->with(['lignes.produit:id,nom'])
             ->orderBy('nom')
             ->get();
-        $cocktails = $tousCocktails->where('statut', 'actif')->values();
+        $tousCocktails = $editCommande
+            ? Cocktail::query()->with(['lignes.produit:id,nom'])->orderBy('nom')->get()
+            : $cocktails;
         $alcoolFormats = AlcoolFormat::query()
             ->actif()
             ->orderBy('unite')
@@ -806,12 +812,7 @@ class CommandeController extends Controller
             'commandesDetail' => $commandesDetail,
             'commandesCocktail' => $commandesCocktail,
             'commandesAlcool' => $commandesAlcool,
-            'allCommandes' => $commandesEnGros
-                ->concat($commandesDetail)
-                ->concat($commandesCocktail)
-                ->concat($commandesAlcool)
-                ->unique('id')
-                ->values(),
+            'allCommandes' => $editCommande ? collect([$editCommande]) : collect(),
             'produits' => $produits,
             'flacons' => $flacons,
             'communes' => $communes,

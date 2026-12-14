@@ -90,14 +90,12 @@
                 </button>
               </form>
             @endif
-            <button
-              type="button"
+            <a
+              href="{{ route('commandes.show', $commande) }}"
               class="btn btn-sm btn-outline-primary"
-              title="Modifier"
-              data-bs-toggle="modal"
-              data-bs-target="#modalEditCommande{{ $commande->id }}">
+              title="Modifier">
               <i class="bx bx-edit"></i>
-            </button>
+            </a>
           </td>
         </tr>
         <tr class="collapse" id="lignesCommande{{ $section ?? 'all' }}_{{ $commande->id }}">
